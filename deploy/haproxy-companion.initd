@@ -6,6 +6,11 @@ supervisor=supervise-daemon
 command="/opt/haproxy-companion/haproxy-companion"
 command_user="haproxy-companion:haproxy-companion"
 command_args="-listen ${listen_address:-127.0.0.1:8405}"
+# Ports below 1024 need this one extra right; the service still isn't root.
+port="${listen_address##*:}"
+if [ "${port:-8405}" -lt 1024 ]; then
+	capabilities="^cap_net_bind_service"
+fi
 respawn_delay=5
 respawn_max=0
 output_log="/var/log/haproxy-companion.log"

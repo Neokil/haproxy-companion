@@ -12,6 +12,13 @@ if [ ! -e "/etc/init.d/$OLD" ] && [ ! -e "$OLD_APP" ] && [ ! -e "$OLD_DATA" ]; t
 fi
 
 address=$(old_address)
+if [ -n "$address" ]; then
+    # Always start next to the old dashboard first, whatever LISTEN or the
+    # settings of an earlier attempt say. The old address is taken over below.
+    LISTEN="${address%:*}:$((${address##*:} + 1))"
+    export LISTEN
+    echo "The old dashboard uses $address; haproxy-companion will take over that address."
+fi
 sh scripts/install.sh
 previous=$(current_address)
 

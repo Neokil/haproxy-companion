@@ -57,8 +57,9 @@ start_service() {
     esac
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sleep 1
-        if wget -q -T 3 -O /dev/null "http://$address/api/stats"; then return 0; fi
+        if wget -q -T 3 -O /dev/null "http://$address/api/stats" 2>/dev/null; then return 0; fi
     done
-    echo "The service does not answer on $address, see /var/log/haproxy-companion.log" >&2
+    echo "The service does not answer on $address. Last lines of /var/log/haproxy-companion.log:" >&2
+    tail -n 5 /var/log/haproxy-companion.log >&2 || true
     return 1
 }
