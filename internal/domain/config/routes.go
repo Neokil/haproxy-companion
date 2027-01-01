@@ -69,6 +69,9 @@ func (d *Document) hostSource(s section) string {
 // hostTest writes the test for one host name or *.wildcard.
 func hostTest(fetch, host string) string {
 	if suffix, wild := strings.CutPrefix(host, "*"); wild {
+		if strings.HasPrefix(suffix, "-") {
+			suffix = "-- " + suffix // or HAProxy takes it for an option
+		}
 		return fetch + " -m end -i " + suffix
 	}
 	return fetch + " -i " + host
@@ -104,7 +107,7 @@ func (d *Document) addHost(frontend, backend, host string) {
 			continue
 		}
 		for _, m := range r.matches {
-			if m.wild == wild {
+			if m.wild == wild && !strings.HasPrefix(host, "*-") {
 				l, last := d.lines[m.line], m.values[len(m.values)-1]
 				d.lines[m.line] = parseLine(l.raw[:last.end] + " " + strings.TrimPrefix(host, "*") + l.raw[last.end:])
 				return
@@ -162,7 +165,11 @@ func (d *Document) removeHostOnce(frontend, backend, host string) bool {
 				}
 				if len(m.values) > 1 {
 					l, v := d.lines[m.line], m.values[i]
-					d.lines[m.line] = parseLine(strings.TrimRight(l.raw[:v.start], " \t") + l.raw[v.end:])
+					before, after := strings.TrimRight(l.raw[:v.start], " \t"), l.raw[v.end:]
+					if i == 0 && strings.HasPrefix(m.values[1].text, "-") && !strings.HasSuffix(before, " --") {
+						before += " --"
+					}
+					d.lines[m.line] = parseLine(before + after)
 				} else {
 					d.removeMatch(s, r, m)
 				}

@@ -76,11 +76,14 @@ function tip(label, text) {
   b.setAttribute('aria-describedby', id);
   return el('span', {className: 'tip'}, b, el('span', {id, role: 'tooltip', textContent: text}));
 }
-const incomingTip = () => tip('About incoming addresses', `The address people open, for example app.example.com.
+const incomingTip = () => tip('Examples of incoming addresses', `app.example.com
+only this name
 
-Wildcards are supported: *.example.com matches every name below example.com, such as app.example.com and a.b.example.com, but not example.com itself.
+*.example.com
+app.example.com, a.b.example.com, …
 
-An exact name always wins over a wildcard.`);
+*-dev.example.com
+app-dev.example.com, shop-dev.example.com, …`);
 
 const entrance = name => overview.entrances.find(e => e.name === name) ?? {ports: [], tls: false, web: false};
 function incoming(host, e) {

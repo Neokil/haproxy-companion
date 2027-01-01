@@ -20,7 +20,7 @@ type notation func(value string, wild bool) (string, bool)
 
 func hostNotation(value string, wild bool) (string, bool) {
 	if wild {
-		return "*" + value, strings.HasPrefix(value, ".")
+		return "*" + value, !strings.Contains(value, "*")
 	}
 	return value, true
 }
@@ -51,6 +51,10 @@ func parseMatch(words []token, fetch *regexp.Regexp, wildMethod string, show not
 	for ; n < len(words) && strings.HasPrefix(words[n].text, "-"); n++ {
 		if words[n].text == "-i" {
 			continue
+		}
+		if words[n].text == "--" { // the values may start with a dash
+			n++
+			break
 		}
 		if words[n].text != "-m" || n+1 == len(words) {
 			return match{}, false

@@ -15,7 +15,7 @@ type Service struct {
 	Frontend string `json:"frontend"`
 	Backend  string `json:"backend"`
 
-	// Hosts are the incoming names, *.example.com for wildcards. Services
+	// Hosts are the incoming names, which may start with a * as wildcard. Services
 	// without names are reached by port only.
 	Hosts  []string `json:"hosts"`
 	ByHost bool     `json:"byHost"`
@@ -283,7 +283,7 @@ func (d *Document) mode(s section) string {
 
 var (
 	nameRule   = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
-	hostRule   = regexp.MustCompile(`^(\*\.)?[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$`)
+	hostRule   = regexp.MustCompile(`^(\*[.-]?)?[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$`)
 	targetRule = regexp.MustCompile(`^([A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})$`)
 	pathRule   = regexp.MustCompile(`^/[A-Za-z0-9._~!&()+,;=:@%/-]*\*?$`)
 )
@@ -306,7 +306,7 @@ func cleanHost(text string, ports []string) (string, error) {
 	}
 	if !hostRule.MatchString(host) {
 		if strings.Contains(host, "*") {
-			return "", fmt.Errorf("%q: a wildcard must look like *.example.com", text)
+			return "", fmt.Errorf("%q: the * must be at the start, like *.example.com or *-dev.example.com", text)
 		}
 		return "", fmt.Errorf("%q is not a valid host name", text)
 	}
@@ -373,7 +373,7 @@ func (d *Document) AddService(x Service) error {
 	if name == "" {
 		for _, h := range x.Hosts {
 			if host, err := cleanHost(h, d.entrance(s).Ports); err == nil {
-				name, _, _ = strings.Cut(strings.TrimPrefix(host, "*."), ".")
+				name, _, _ = strings.Cut(strings.TrimLeft(host, "*.-"), ".")
 				break
 			}
 		}

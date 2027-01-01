@@ -237,6 +237,30 @@ func TestHosts(t *testing.T) {
 	}
 }
 
+func TestWildcardWithinAName(t *testing.T) {
+	d := parse(t, sample)
+	for _, host := range []string{"*.example.com", "*-dev.example.com", "app-dev.example.com"} {
+		if err := d.AddService(Service{Frontend: "web", Hosts: []string{host}, ByHost: true, Target: "192.0.2.7:80", Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The more specific a name is, the earlier it has to come.
+	text := d.String()
+	exact, part, all := strings.Index(text, "-i app-dev.example.com }"), strings.Index(text, "-m end -i -- -dev.example.com }"), strings.Index(text, "-m end -i .example.com }")
+	if exact < 0 || exact > part || part > all {
+		t.Errorf("wrong order:\n%s", text)
+	}
+	if x := service(t, d, "dev"); x.Hosts[0] != "*-dev.example.com" {
+		t.Errorf("%+v", x)
+	}
+	d, err := change(t, strings.Replace(sample, "-i wiki.example.com docs.example.com", "-m end -i .wiki.test -wiki.test", 1), "wiki",
+		func(x *Service) { x.Hosts = []string{"*-wiki.test"} })
+	expect(t, d, err, sample, "-i wiki.example.com docs.example.com", "-m end -i -- -wiki.test")
+	if d.AddService(Service{Frontend: "web", Hosts: []string{"dev-*.example.com"}, ByHost: true, Target: "192.0.2.7:80"}) == nil {
+		t.Error("a * in the middle is not supported")
+	}
+}
+
 func TestMoveToAnotherPort(t *testing.T) {
 	text := strings.Replace(sample, "frontend ssh\n", "frontend plain\n    bind :80\n    bind :8080\n\nfrontend ssh\n", 1)
 	d, err := change(t, text, "wiki", func(x *Service) { x.Frontend = "plain" })
