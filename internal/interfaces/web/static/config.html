@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAProxy configuration</title>
+<link rel="stylesheet" href="/static/config.css">
+</head>
+<body><main>
+<header class="head">
+  <div><h1>HAProxy configuration</h1><a href="/">Back to traffic</a></div>
+  <div class="row"><span class="sub" id="user"></span><button id="logout">Sign out</button></div>
+</header>
+<div id="notice" class="notice" role="status" hidden></div>
+<nav class="row" aria-label="Views">
+  <button data-tab="routing" aria-pressed="true">Routing</button>
+  <button data-tab="backends" aria-pressed="false">Backends</button>
+  <button data-tab="raw" aria-pressed="false">Raw file</button>
+  <button data-tab="backups" aria-pressed="false">Backups</button>
+</nav>
+<section id="routing"></section>
+<section id="backends" hidden></section>
+<section id="raw" hidden><div class="panel">
+  <label for="text">haproxy.cfg</label>
+  <textarea id="text" spellcheck="false" autocomplete="off" wrap="off"></textarea>
+</div></section>
+<section id="backups" hidden></section>
+<div id="bar" class="bar" hidden>
+  <span>You have changes that are not live yet.</span>
+  <span class="row"><button id="discard">Discard</button><button id="review" class="primary">Review changes</button></span>
+</div>
+<dialog id="dialog"></dialog>
+</main>
+<script src="/static/config.js"></script>
+</body></html>

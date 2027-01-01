@@ -1,0 +1,8 @@
+/bin/
+
+# Local only: installation details and secrets never belong in git.
+/install-haproxy-dashboard.sh
+*.local
+*.env
+oidc-client-secret
+haproxy.cfg

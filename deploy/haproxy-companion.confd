@@ -1,0 +1,13 @@
+# Address the dashboard is served on. It has no login, so keep it in your LAN.
+listen_address="127.0.0.1:8405"
+
+# The configuration editor is turned off until all three are set.
+# public_url is how you open this service in the browser, without a path. Use
+# https if you can. Register <public_url>/auth/callback in Pocket ID.
+public_url=""
+oidc_issuer=""
+oidc_client_id=""
+# The client secret belongs in /etc/haproxy-companion/oidc-client-secret.
+
+# Name of the Pocket ID group whose members may edit the configuration.
+admin_group="Admin"
