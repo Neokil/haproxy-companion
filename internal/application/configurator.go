@@ -51,14 +51,12 @@ func (p AdminPolicy) Allows(who Identity) bool {
 	return false
 }
 
-// Edit is one change made with a form.
+// Edit is one change made in the service list. Frontend and Service.Backend say
+// which service it is about.
 type Edit struct {
 	Action   string         `json:"action"`
 	Frontend string         `json:"frontend"`
-	Line     int            `json:"line"`
-	Hosts    []string       `json:"hosts"`
-	Target   string         `json:"target"`
-	Backend  config.Backend `json:"backend"`
+	Service  config.Service `json:"service"`
 }
 
 // Draft is a configuration text with its structured view.
@@ -75,23 +73,13 @@ func (c Configurator) Edit(content string, e Edit) (Draft, error) {
 	}
 	switch e.Action {
 	case "":
-	case "addRule":
-		err = doc.SaveRule(e.Frontend, -1, e.Hosts, e.Target)
-	case "updateRule":
-		if e.Line < 0 {
-			return Draft{}, errors.New("invalid line")
-		}
-		err = doc.SaveRule(e.Frontend, e.Line, e.Hosts, e.Target)
-	case "deleteRule":
-		err = doc.DeleteRule(e.Frontend, e.Line)
-	case "setDefault":
-		err = doc.SetDefaultBackend(e.Frontend, e.Target)
-	case "addBackend":
-		err = doc.AddBackend(e.Backend)
-	case "updateBackend":
-		err = doc.UpdateBackend(e.Backend)
-	case "deleteBackend":
-		err = doc.DeleteBackend(e.Target)
+	case "add":
+		e.Service.ByHost = true
+		err = doc.AddService(e.Service)
+	case "update":
+		err = doc.UpdateService(e.Frontend, e.Service)
+	case "delete":
+		err = doc.DeleteService(e.Frontend, e.Service.Backend, e.Service.ByHost)
 	default:
 		err = errors.New("unknown action")
 	}

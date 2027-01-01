@@ -179,20 +179,6 @@ func (d *Document) directive(s section, key string) (int, bool) {
 	return 0, false
 }
 
-// setDirective replaces, adds (directly below the header) or, for an empty
-// value, removes a single-line directive.
-func (d *Document) setDirective(s section, key, value string) {
-	i, found := d.directive(s, key)
-	switch {
-	case found && value == "":
-		d.remove(i, i+1)
-	case found && d.lines[i].rest(1) != value:
-		d.lines[i] = d.lines[i].with(key + " " + value)
-	case !found && value != "":
-		d.insert(s.start+1, d.indentOf(s)+key+" "+value)
-	}
-}
-
 func (d *Document) indentOf(s section) string {
 	for i := s.start + 1; i < s.end; i++ {
 		if len(d.lines[i].tokens) > 0 {

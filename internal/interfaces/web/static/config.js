@@ -1,8 +1,8 @@
 'use strict';
 // The draft lives in this page. The server turns form edits into new text, so
-// the forms and the raw editor always work on the same draft.
+// the service list and the raw editor always work on the same draft.
 const $ = id => document.getElementById(id);
-let live = '', version = '', draft = '', overview = {frontends: [], backends: []}, tab = 'routing';
+let live = '', version = '', draft = '', overview = {entrances: [], services: []}, health = {};
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -58,38 +58,83 @@ function table(headings, rows) {
 }
 const empty = text => el('p', {className: 'sub', textContent: text});
 
-function renderRouting() {
-  $('routing').replaceChildren(...overview.frontends.map(f => {
-    const rows = f.rules.map(r => r.editable
-      ? [r.hosts.join(', '), r.backend, el('span', {className: 'row', style: 'justify-content:flex-end'},
-          button('Edit', () => ruleDialog(f, r)),
-          button('Delete', () => attempt(() => edit({action: 'deleteRule', frontend: f.name, line: r.line})), 'danger'))]
-      : [el('code', {textContent: r.text}), r.backend, el('span', {className: 'sub', textContent: 'Raw file only'})]);
-    return el('div', {className: 'panel'},
-      el('div', {className: 'title'},
-        el('div', {}, el('h2', {textContent: f.name}), el('span', {className: 'sub', textContent: [f.mode, ...f.binds].join(' · ')})),
-        el('span', {className: 'row'},
-          button('Change default', () => defaultDialog(f)),
-          f.canAddRule ? button('Add host', () => ruleDialog(f)) : '')),
-      rows.length ? table(['Host', 'Backend', ''], rows) : empty('No routing rules.'),
-      el('p', {className: 'sub', textContent: 'Everything else goes to: ' + (f.defaultBackend || 'nothing, the request is refused')}));
-  }));
-  if (!overview.frontends.length) $('routing').append(empty('This configuration has no frontends.'));
+const icons = {
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  delete: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+};
+function iconButton(icon, label, onclick) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', icons[icon]);
+  svg.append(path);
+  return el('button', {type: 'button', className: 'icon' + (icon === 'delete' ? ' danger' : ''), title: label, ariaLabel: label, onclick}, svg);
+}
+let tips = 0;
+function tip(label, text) {
+  const id = 'tip' + ++tips, b = el('button', {type: 'button', textContent: '?', ariaLabel: label});
+  b.setAttribute('aria-describedby', id);
+  return el('span', {className: 'tip'}, b, el('span', {id, role: 'tooltip', textContent: text}));
+}
+const incomingTip = () => tip('About incoming addresses', `The address people open, for example app.example.com.
+
+Wildcards are supported: *.example.com matches every name below example.com, such as app.example.com and a.b.example.com, but not example.com itself.
+
+An exact name always wins over a wildcard.`);
+
+const entrance = name => overview.entrances.find(e => e.name === name) ?? {ports: [], tls: false, web: false};
+function incoming(host, e) {
+  const ports = e.ports.length ? e.ports : ['?'];
+  // Other ports are often behind another proxy, so don't guess their scheme.
+  const scheme = ports.length > 1 || !e.web ? '' : ports[0] === '443' && e.tls ? 'https://' : ports[0] === '80' ? 'http://' : '';
+  return scheme + host + ':' + ports.join(', :');
+}
+const outgoing = s => s.web ? s.target.split(', ').map(t => t.includes('://') ? t : 'http://' + t).join('\n') : s.target;
+
+function state(s) {
+  let text = 'Up', dot = 'up';
+  if (!s.targets) [text, dot] = ['—', ''];
+  else if (!s.enabled) [text, dot] = ['Off', ''];
+  else if (!(s.backend in health)) [text, dot] = ['Not live yet', ''];
+  else if (!s.health) [text, dot] = ['Not checked', ''];
+  else if (!/^(UP|OPEN|no check)/.test(health[s.backend])) [text, dot] = ['Down', 'down'];
+  return el('span', {className: 'state'}, dot ? el('span', {className: 'dot ' + dot}) : '', text);
 }
 
-function renderBackends() {
-  $('backends').replaceChildren(
-    el('div', {className: 'title', style: 'margin-top:16px'}, el('span', {className: 'sub', textContent: 'Where HAProxy sends traffic.'}), button('Add backend', () => backendDialog())),
-    ...overview.backends.map(b => {
-      const facts = [b.kind === 'listen' ? 'listen section' : '', b.mode, b.balance && 'balance ' + b.balance,
-        b.usedBy.length ? 'used by ' + b.usedBy.join(', ') : b.kind === 'backend' ? 'not used by a rule' : ''].filter(Boolean);
-      return el('div', {className: 'panel'},
-        el('div', {className: 'title'},
-          el('div', {}, el('h2', {textContent: b.name}), el('span', {className: 'sub', textContent: facts.join(' · ')})),
-          el('span', {className: 'row'}, button('Edit', () => backendDialog(b)),
-            b.kind === 'backend' && !b.usedBy.length ? button('Delete', () => attempt(() => edit({action: 'deleteBackend', target: b.name})), 'danger') : '')),
-        b.servers.length ? table(['Server', 'Address', 'Options'], b.servers.map(s => [s.name, el('code', {textContent: s.address}), el('code', {textContent: s.options})])) : empty('No servers.'));
-    }));
+function renderServices() {
+  const rows = overview.services.map(s => {
+    const e = entrance(s.frontend), name = s.hosts[0] ?? s.backend;
+    const tags = [s.lanOnly && 'LAN only', s.blocked.length && s.blocked.length + ' blocked URL' + (s.blocked.length > 1 ? 's' : ''), !s.byHost && !s.advanced && s.web && 'everything else'].filter(Boolean);
+    const from = s.advanced ? [el('code', {textContent: s.advanced})]
+      : s.byHost ? s.hosts.map(h => el('div', {textContent: incoming(h, e)})) : [el('div', {textContent: incoming('', e)})];
+    return el('tr', {className: s.enabled ? '' : 'off'},
+      el('td', {}, ...from, ...tags.map(t => el('span', {className: 'tag', textContent: t}))),
+      el('td', {style: 'white-space:pre-line', textContent: s.targets ? outgoing(s) : 'Answered by HAProxy'}),
+      el('td', {}, state(s)),
+      el('td', {}, ...(s.advanced
+        ? [button('Open file', () => openTab('raw'))]
+        : [iconButton('edit', 'Edit ' + name, () => serviceDialog(s)), iconButton('delete', 'Delete ' + name, () => remove(s, name))])));
+  });
+  $('services').replaceChildren(el('div', {className: 'panel'},
+    el('div', {className: 'title'}, el('h2', {textContent: 'Services'}), button('Add service', () => serviceDialog(), 'primary')),
+    rows.length ? el('table', {className: 'services'},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Incoming', incomingTip()), el('th', {textContent: 'Outgoing'}), el('th', {textContent: 'Status'}), el('th', {ariaLabel: 'Actions'}))),
+      el('tbody', {}, ...rows)) : empty('No services yet.')));
+}
+
+const remove = (s, name) => attempt(async () => {
+  await edit({action: 'delete', frontend: s.frontend, service: {backend: s.backend, byHost: s.byHost}});
+  notify(name + ' is removed from your draft. Apply to make it live.');
+});
+
+// The dashboard's statistics tell which services are up.
+async function refreshHealth() {
+  try {
+    const d = await api('/api/stats?range=1h');
+    health = Object.fromEntries(d.routes.filter(r => r.status !== 'Removed').map(r => [r.name, r.status]));
+    // Don't close a tooltip or move the focus while someone is using the table.
+    if (!$('services').contains(document.activeElement)) renderServices();
+  } catch { /* the status just stays as it is */ }
 }
 
 async function renderBackups() {
@@ -102,14 +147,13 @@ async function renderBackups() {
       return [`${t[1]}-${t[2]}-${t[3]} ${t[4]}:${t[5]}:${t[6]}`, button('Load into draft', () => attempt(async () => {
         const b = await api('/api/config/backups/' + encodeURIComponent(n));
         setDraft(await api('/api/config/edit', {content: b.content, edit: {}}));
-        notify('Backup loaded. Review the changes to make it live.');
+        notify('Backup loaded. Apply to make it live.');
       }))];
     })) : empty('No backups yet.')));
 }
 
 function render() {
-  renderRouting();
-  renderBackends();
+  renderServices();
   if ($('text').value !== draft) $('text').value = draft;
   $('bar').hidden = draft === live;
 }
@@ -124,7 +168,6 @@ async function syncText() {
 const openTab = name => attempt(async () => {
   await syncText();
   if (name === 'backups') await renderBackups();
-  tab = name;
   for (const b of document.querySelectorAll('[data-tab]')) {
     b.setAttribute('aria-pressed', String(b.dataset.tab === name));
     $(b.dataset.tab).hidden = b.dataset.tab !== name;
@@ -149,54 +192,51 @@ function dialog(title, fields, action, submit) {
   return ok;
 }
 
-function field(label, hint, input) {
-  return el('label', {}, label + ' ', el('span', {className: 'sub', textContent: hint}), input);
+function field(label, hint, input, help = '') {
+  input.id ||= 'field' + ++tips;
+  return el('div', {}, el('label', {htmlFor: input.id, textContent: label}), help, input, hint ? el('p', {className: 'sub hint', textContent: hint}) : '');
 }
-function backendSelect(value, none) {
-  const names = overview.backends.map(b => b.name);
-  const options = names.map(n => el('option', {value: n, textContent: n}));
-  if (none) options.unshift(el('option', {value: '', textContent: none}));
-  const select = el('select', {}, ...options);
-  select.value = value ?? options[0]?.value ?? '';
-  return select;
+function toggle(label, hint, checked) {
+  const input = el('input', {type: 'checkbox', checked});
+  return [input, el('label', {className: 'switch'}, input, el('span', {}, label, el('span', {className: 'sub', textContent: hint})))];
 }
 
-function ruleDialog(f, r) {
-  const hosts = el('input', {value: r ? r.hosts.join(' ') : '', placeholder: 'app.example.com', required: true});
-  const target = backendSelect(r?.backend);
-  dialog(r ? 'Edit host' : 'Add host to ' + f.name,
-    [field('Host names', 'separated by spaces', hosts), field('Backend', '', target)], r ? 'Update draft' : 'Add to draft',
-    () => edit({action: r ? 'updateRule' : 'addRule', frontend: f.name, line: r?.line ?? 0, hosts: hosts.value.split(/[\s,]+/).filter(Boolean), target: target.value}));
-}
-
-function defaultDialog(f) {
-  const target = backendSelect(f.defaultBackend, 'Nothing (refuse the request)');
-  dialog('Default backend of ' + f.name, [field('Backend', 'for requests no rule matches', target)], 'Update draft',
-    () => edit({action: 'setDefault', frontend: f.name, target: target.value}));
-}
-
-function backendDialog(b) {
-  const name = el('input', {value: b?.name ?? '', required: true, disabled: !!b});
-  const mode = el('select', {}, ...[['', 'Inherit from defaults'], ['http', 'http'], ['tcp', 'tcp']].map(([value, textContent]) => el('option', {value, textContent})));
-  mode.value = b?.mode ?? '';
-  const balance = el('input', {value: b?.balance ?? '', placeholder: 'roundrobin'});
-  const servers = el('div');
-  const addServer = s => {
-    const input = (key, label, required) => el('input', {value: s[key], placeholder: label, ariaLabel: label, required, name: key});
-    const row = el('div', {className: 'server'}, input('name', 'Name', true), input('address', 'Address, e.g. 192.0.2.10:8080', true), input('options', 'Options, e.g. check', false),
-      button('Remove', () => row.remove(), 'danger'));
-    servers.append(row);
-  };
-  (b?.servers ?? [{name: 'origin', address: '', options: 'check'}]).forEach(addServer);
-  dialog(b ? 'Edit ' + b.name : 'Add backend', [
-    field('Name', b ? 'traffic history is kept under this name' : 'also the name in the traffic dashboard', name),
-    field('Mode', '', mode), field('Balance', 'optional', balance),
-    el('div', {style: 'font-weight:600;margin:14px 0 5px', textContent: 'Servers'}), servers,
-    button('Add server', () => addServer({name: '', address: '', options: 'check'}))], b ? 'Update draft' : 'Add to draft',
-    () => edit({action: b ? 'updateBackend' : 'addBackend', backend: {
-      name: name.value.trim(), mode: mode.value, balance: balance.value,
-      servers: [...servers.children].map(row => Object.fromEntries([...row.querySelectorAll('input')].map(i => [i.name, i.value.trim()]))),
-    }}));
+function serviceDialog(s) {
+  const isNew = !s;
+  s ??= {hosts: [], byHost: true, target: '', enabled: true, health: true, healthPath: '', lanOnly: false, blocked: [], web: true, targets: 1};
+  const hosts = el('textarea', {value: s.hosts.join('\n'), rows: Math.max(2, s.hosts.length), placeholder: 'app.example.com', required: true, spellcheck: false, autofocus: true});
+  const doors = overview.entrances.filter(e => e.acceptsHosts && (isNew || e.web === s.web));
+  const label = e => ':' + e.ports.join(', :') + (e.tls ? ' (HTTPS)' : '');
+  const port = el('select', {}, ...doors.map(e => el('option', {value: e.name,
+    textContent: label(e) + (doors.some(o => o !== e && label(o) === label(e)) ? ' · ' + e.name : '')})));
+  port.value = s.frontend ?? (doors.find(e => e.tls) ?? doors[0])?.name ?? '';
+  const target = el('input', {value: s.target, placeholder: '192.0.2.10:8080', required: true, disabled: s.targets !== 1});
+  const name = el('input', {placeholder: 'from the address', maxLength: 60});
+  const [enabled, enabledRow] = toggle('Active', 'When off, visitors get an error and nothing reaches the target.', s.enabled);
+  const [lanOnly, lanRow] = toggle('LAN only', 'Only private addresses get in. Requests through Cloudflare are refused.', s.lanOnly);
+  const [health_, healthRow] = toggle('Health check', 'Stop sending requests when the target does not respond.', s.health);
+  const healthPath = el('input', {value: s.healthPath, placeholder: '/health'});
+  const blocked = el('textarea', {value: s.blocked.join('\n'), rows: 3, placeholder: '/admin/*', spellcheck: false});
+  const healthField = field('Path to check', 'Optional. It must answer without an error. Empty only checks the connection.', healthPath);
+  const sync = () => { healthField.hidden = !health_.checked || !s.web; };
+  health_.onchange = sync;
+  sync();
+  const lines = box => box.value.split('\n').map(t => t.trim()).filter(Boolean);
+  dialog(isNew ? 'Add service' : 'Edit ' + (s.hosts[0] ?? s.backend), [
+    s.byHost ? el('div', {className: 'pair'}, field('Incoming addresses', 'One per line.', hosts, incomingTip()), field('Port', '', port))
+      : el('p', {className: 'sub', textContent: 'Incoming: port ' + entrance(s.frontend).ports.join(', ')}),
+    field('Outgoing address', s.targets > 1 ? 'This service has several targets. Change them in the raw file.' : s.targets ? '' : 'HAProxy answers this itself.', target),
+    isNew ? field('Name', 'Optional. Shown in the traffic dashboard.', name) : '',
+    enabledRow, lanRow,
+    s.web ? field('Blocked URLs', 'One path per line, such as /admin. Use /admin/* for everything below it.', blocked) : '',
+    s.moreBlocks ? el('p', {className: 'sub hint', textContent: 'The raw file blocks more URLs, but only for some of these addresses.'}) : '',
+    healthRow, healthField,
+    s.shared ? el('p', {className: 'notice', textContent: 'Other entries lead to the same target. All settings except the incoming addresses apply to them too.'}) : '',
+  ], isNew ? 'Add' : 'Save', () => edit({action: isNew ? 'add' : 'update', frontend: s.frontend ?? '', service: {
+    backend: isNew ? name.value.trim() : s.backend, byHost: s.byHost, frontend: s.byHost ? port.value : s.frontend,
+    hosts: lines(hosts), target: target.value, enabled: enabled.checked, lanOnly: lanOnly.checked,
+    blocked: lines(blocked), health: health_.checked, healthPath: healthPath.value,
+  }}));
 }
 
 // diff compares line by line (longest common subsequence of the changed part).
@@ -230,28 +270,42 @@ function renderDiff(lines) {
   return box;
 }
 
+// apply makes the draft live. The server checks it first and rolls back if
+// HAProxy does not come back.
+async function apply() {
+  const rev = await api('/api/config/apply', {content: draft, version});
+  live = rev.content;
+  version = rev.version;
+  render();
+  setTimeout(refreshHealth, 11000); // after the next sample
+}
+
+const applyNow = () => attempt(async () => {
+  const b = $('apply');
+  b.disabled = true;
+  b.textContent = 'Applying…';
+  try {
+    await syncText();
+    await apply();
+    notify('Your changes are live.');
+  } finally {
+    b.disabled = false;
+    b.textContent = 'Apply';
+  }
+});
+
 const review = () => attempt(async () => {
   await syncText();
   if (draft === live) return;
-  const status = el('div', {className: 'notice', textContent: 'HAProxy is checking the configuration…'});
-  const content = draft;
-  const ok = dialog('Review changes', [renderDiff(diff(live, content)), status], 'Apply and reload HAProxy', async () => {
-    const rev = await api('/api/config/apply', {content, version});
-    live = rev.content;
-    version = rev.version;
-    render();
-    setTimeout(() => notify('The new configuration is live.'));
+  dialog('Changes to haproxy.cfg', [renderDiff(diff(live, draft))], 'Apply', async () => {
+    await apply();
+    setTimeout(() => notify('Your changes are live.'));
   });
-  ok.disabled = true;
-  try {
-    const r = await api('/api/config/check', {content});
-    show(status, null, 'HAProxy accepts this configuration.' + (r.output ? '\n' + r.output : ''));
-    ok.disabled = false;
-  } catch (e) { show(status, e); }
 });
 
 $('text').oninput = () => { $('bar').hidden = $('text').value === live; };
 $('review').onclick = review;
+$('apply').onclick = applyNow;
 $('discard').onclick = () => attempt(async () => {
   if (confirm('Discard all changes that are not live yet?')) await load();
 });
@@ -264,4 +318,5 @@ $('logout').onclick = () => attempt(async () => {
 });
 document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => openTab(b.dataset.tab); });
 addEventListener('beforeunload', e => { if (!$('bar').hidden) e.preventDefault(); });
-attempt(load);
+attempt(load).then(refreshHealth);
+setInterval(() => { if (!document.hidden) refreshHealth(); }, 10000);

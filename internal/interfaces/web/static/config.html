@@ -13,13 +13,11 @@
 </header>
 <div id="notice" class="notice" role="status" hidden></div>
 <nav class="row" aria-label="Views">
-  <button data-tab="routing" aria-pressed="true">Routing</button>
-  <button data-tab="backends" aria-pressed="false">Backends</button>
+  <button data-tab="services" aria-pressed="true">Services</button>
   <button data-tab="raw" aria-pressed="false">Raw file</button>
   <button data-tab="backups" aria-pressed="false">Backups</button>
 </nav>
-<section id="routing"></section>
-<section id="backends" hidden></section>
+<section id="services"></section>
 <section id="raw" hidden><div class="panel">
   <label for="text">haproxy.cfg</label>
   <textarea id="text" spellcheck="false" autocomplete="off" wrap="off"></textarea>
@@ -27,7 +25,7 @@
 <section id="backups" hidden></section>
 <div id="bar" class="bar" hidden>
   <span>You have changes that are not live yet.</span>
-  <span class="row"><button id="discard">Discard</button><button id="review" class="primary">Review changes</button></span>
+  <span class="row"><button id="discard">Discard</button><button id="review">Show changes</button><button id="apply" class="primary">Apply</button></span>
 </div>
 <dialog id="dialog"></dialog>
 </main>
